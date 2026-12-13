@@ -745,3 +745,134 @@ test('a first sponsored submission needs delegation at the receipt block and a m
     if (ok) assert.deepEqual(readAt, { address: safe, blockHash, requireCanonical: true });
   }
 });
+
+test('record a visible direct nonce before another chain or height read', async () => {
+  for (const mode of ['direct', 'delegated']) {
+    const s = sample();
+    const db = {
+      value: '[]',
+      getItem() {
+        return this.value;
+      },
+      setItem(_key, value) {
+        this.value = value;
+      }
+    };
+    s.client.uid = 'offline-' + mode;
+    let discovered = false;
+    s.client.getChainId = async () => {
+      if (discovered) throw Error('lost network');
+      return 1;
+    };
+    s.client.getTransaction = async () => {
+      discovered = true;
+      return { ...s.transaction, from: safe, nonce: 7, blockNumber: null, blockHash: null };
+    };
+    s.client.getBlockNumber = async () => {
+      throw Error('offline');
+    };
+    s.receipt.from = safe;
+    const row = await new ReceiptBook(db).submit(
+      { ...scope, [mode]: expected, label: 'test', summary: mode },
+      async () => execution,
+      s.hook().wait
+    );
+    assert.equal(row.status, 'unknown');
+    assert.equal(new ReceiptBook(db).latest(operationKey(scope)).proof?.nonce, 7);
+  }
+});
+
+test('owner receipts have the same log integrity requirements even when they arrive first', async () => {
+  for (const fault of ['none', 'removed', 'other block', 'other hash', 'gap', 'missing', 'stale on retry']) {
+    const s = sample();
+    s.client.uid = 'receipt-first-' + fault;
+    s.client.getTransaction = async () => {
+      throw Error('not yet visible');
+    };
+    s.receipt.from = s.transaction.from = safe;
+    s.receipt.logs = [s.product];
+    if (fault === 'removed') s.product.removed = true;
+    if (fault === 'other block') s.product.blockHash = otherHash;
+    if (fault === 'other hash') s.product.transactionHash = safeHash;
+    if (fault === 'gap') s.receipt.logs.push({ ...s.outcome, logIndex: 2 });
+    if (fault === 'missing') delete s.receipt.logs;
+    if (fault === 'stale on retry') {
+      s.client.getTransaction = async () => s.transaction;
+      s.product.removed = true;
+    }
+    const row = await new ReceiptBook().submit(
+      { ...scope, delegated: expected, label: 'test', summary: fault },
+      async () => execution,
+      s.hook().wait
+    );
+    assert.equal(row.status, fault === 'none' ? 'confirmed' : 'unknown', fault);
+  }
+});
+
+test('sponsor rediscovery requires the identical hash, sender and mined block', async () => {
+  const { TransactionReceiptNotFoundError, TransactionNotFoundError } = require('viem');
+  for (const fault of ['none', 'replacement', 'sender', 'block', 'removed']) {
+    const s = sample();
+    s.client.uid = 'rediscover-' + fault;
+    const tx = { ...s.transaction, blockNumber: null, blockHash: null };
+    s.receipt.logs = [s.product];
+    let reads = 0,
+      receipts = 0;
+    s.client.getTransaction = async () => {
+      if (reads++ === 0) throw new TransactionNotFoundError({ hash: execution });
+      return tx;
+    };
+    s.client.watchBlockNumber = ({ onBlockNumber }) => {
+      queueMicrotask(() => onBlockNumber(9n));
+      return () => {};
+    };
+    s.client.getTransactionReceipt = async ({ hash }) => {
+      if (receipts++ < 2) throw new TransactionReceiptNotFoundError({ hash });
+      return s.receipt;
+    };
+    if (fault === 'replacement') {
+      s.receipt.transactionHash = s.transaction.hash = s.product.transactionHash = otherHash;
+    }
+    if (fault === 'sender') s.receipt.from = contract;
+    if (fault === 'block') s.transaction.blockHash = otherHash;
+    if (fault === 'removed') s.product.removed = true;
+    const row = await new ReceiptBook().submit(
+      { ...scope, delegated: expected, label: 'test', summary: fault },
+      async () => execution,
+      s.hook().wait
+    );
+    assert.equal(row.status, fault === 'none' ? 'confirmed' : 'unknown', fault);
+    assert.equal(row.hash, execution);
+    assert.equal(row.proof, undefined);
+  }
+});
+
+test('a Polygon revert may retain only the Bor fee transfer for its executor', async () => {
+  const system = '0x' + '0'.repeat(36) + '1010';
+  const topic =
+    'LogFeeTransfer(address indexed token,address indexed sender,address indexed recipient,uint256 amount,uint256 a,uint256 b,uint256 c,uint256 d)';
+  for (const fault of ['none', 'chain', 'target', 'token', 'actor', 'topic', 'zero', 'short', 'removed', 'extra', 'duplicate']) {
+    const s = sample();
+    const chainId = fault === 'chain' ? 1 : 137;
+    s.client.getChainId = async () => chainId;
+    s.client.getTransaction = async () => s.transaction;
+    s.receipt.status = 'reverted';
+    const fee = log(system, topic, { token: system, sender: executor, recipient: contract, amount: 1n, a: 5n, b: 4n, c: 4n, d: 5n });
+    if (fault === 'target') fee.address = contract;
+    if (fault === 'token') fee.topics[1] = otherHash;
+    if (fault === 'actor') fee.topics[2] = fee.topics[1];
+    if (fault === 'topic') fee.topics[0] = otherHash;
+    if (fault === 'zero') fee.data = '0x' + '0'.repeat(320);
+    if (fault === 'short') fee.data = '0x';
+    if (fault === 'removed') fee.removed = true;
+    s.receipt.logs = [fee];
+    if (fault === 'extra' || fault === 'duplicate') s.receipt.logs.push({ ...(fault === 'extra' ? s.product : fee), logIndex: 1 });
+    const row = await new ReceiptBook().submit(
+      { ...scope, chainId, delegated: expected, label: 'test', summary: fault },
+      async () => execution,
+      (options, binding) => safeEvidence.readDelegatedExecution(s.client, binding, options)
+    );
+    assert.equal(row.status, fault === 'none' ? 'reverted' : 'unknown', fault);
+    assert.equal(row.proof, undefined);
+  }
+});

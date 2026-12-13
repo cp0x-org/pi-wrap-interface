@@ -10,7 +10,7 @@ import {
   type TransactionReceipt
 } from 'viem';
 import type { Lookup, Scope, Wait } from './receipts';
-import { included, nonceBlock, waitForBoundReceipt } from './transactionLookup';
+import { included, nonceBlock, waitForBoundReceipt, verifyLogIdentity, orderedEvents, sameTransaction } from './transactionLookup';
 
 export type SafeIntent = { kind: 'deposit' | 'withdraw'; target: Address; units: string };
 
@@ -214,13 +214,25 @@ function exactlyOne(logs: TransactionReceipt['logs'], binding: Wallet, claim: Sa
   return logs.filter((row) => productEvent(row, binding, claim)).length === 1;
 }
 
-function orderedEvents(logs: TransactionReceipt['logs'], complete = false) {
-  let previous = -1;
-  for (const row of logs) {
-    if (!Number.isSafeInteger(row.logIndex) || row.logIndex <= previous || (complete && previous >= 0 && row.logIndex !== previous + 1))
-      throw Error('Conflicting log order.');
-    previous = row.logIndex;
-  }
+// Polygon Bor can append one system fee log after a reverted call.
+// Treat it only as a fee, never as proof of the requested operation.
+const feeToken = '0x0000000000000000000000000000000000001010';
+const feeTopic = toEventSelector('LogFeeTransfer(address,address,address,uint256,uint256,uint256,uint256,uint256)');
+function consistentRevert(receipt: TransactionReceipt, chainId: number) {
+  if (receipt.logs.length === 0) return true;
+  if (chainId !== 137 || receipt.logs.length !== 1) return false;
+  const [{ address, topics, data }] = receipt.logs;
+  const padded = (address: Address) => '0x' + address.slice(2).padStart(64, '0');
+  return (
+    equal(address, feeToken) &&
+    topics.length === 4 &&
+    topics[0] === feeTopic &&
+    equal(topics[1], padded(feeToken)) &&
+    equal(topics[2], padded(receipt.from)) &&
+    /^0x0{24}[0-9a-f]{40}$/i.test(topics[3] ?? '') &&
+    /^0x[0-9a-f]{320}$/i.test(data) &&
+    BigInt(data.slice(0, 66)) > 0n
+  );
 }
 
 async function verifyReceipt(client: PublicClient, receipt: TransactionReceipt, chainId: number) {
@@ -231,17 +243,7 @@ async function verifyReceipt(client: PublicClient, receipt: TransactionReceipt, 
     (await readWithTimeout(() => client.getChainId())) !== chainId
   )
     throw Error('Inconsistent execution transaction.');
-  orderedEvents(receipt.logs, true);
-  if (
-    receipt.logs.some(
-      (row) =>
-        row.removed ||
-        !equal(row.transactionHash, receipt.transactionHash) ||
-        row.blockNumber !== receipt.blockNumber ||
-        !equal(row.blockHash, receipt.blockHash)
-    )
-  )
-    throw Error('Conflicting event identity.');
+  verifyLogIdentity(receipt);
   return transaction;
 }
 
@@ -257,16 +259,16 @@ export async function readDelegatedExecution(client: PublicClient, binding: Look
   const tx = await readWithTimeout(() => client.getTransaction({ hash: options.hash })).catch(() => undefined);
   if (tx && !equal(tx.hash, options.hash)) throw Error('Unexpected transaction hash.');
 
-  const sponsored = async (receipt: TransactionReceipt) => {
+  const sponsored = async (receipt: TransactionReceipt, observed: Parameters<typeof sameTransaction>[0] | undefined = tx) => {
     if (!equal(receipt.transactionHash, options.hash) || (receipt.status !== 'success' && receipt.status !== 'reverted'))
       throw Error('Unverified delegated receipt.');
     const mined = await verifyReceipt(client, receipt, chainId);
     if (
       equal(mined.from, owner) ||
-      (tx &&
-        (!equal(tx.from, mined.from) ||
-          (tx.blockHash != null && !equal(tx.blockHash, receipt.blockHash)) ||
-          (tx.blockNumber != null && tx.blockNumber !== receipt.blockNumber)))
+      (observed &&
+        (!sameTransaction(observed, mined) ||
+          (observed.blockHash != null && !equal(observed.blockHash, receipt.blockHash)) ||
+          (observed.blockNumber != null && observed.blockNumber !== receipt.blockNumber)))
     )
       throw Error('Conflicting delegated transaction.');
     // A sponsor can install the delegation in this transaction. A latest
@@ -274,7 +276,7 @@ export async function readDelegatedExecution(client: PublicClient, binding: Look
     const code = await readWithTimeout(() => client.getCode({ address: owner, blockHash: receipt.blockHash, requireCanonical: true }));
     if (!code || !/^0xef0100[0-9a-f]{40}$/i.test(code) || (await readWithTimeout(() => client.getChainId())) !== chainId)
       throw Error('No delegation at the execution block.');
-    if (receipt.status === 'success' ? !exactlyOne(receipt.logs, binding, claim) : receipt.logs.length !== 0)
+    if (receipt.status === 'success' ? !exactlyOne(receipt.logs, binding, claim) : !consistentRevert(receipt, chainId))
       throw Error('Sponsored operation is not verified.');
     return { transactionHash: options.hash, status: receipt.status };
   };
