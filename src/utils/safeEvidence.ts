@@ -9,8 +9,8 @@ import {
   type PublicClient,
   type TransactionReceipt
 } from 'viem';
-import type { Lookup, Scope } from './receipts';
-import { included, nonceBlock } from './transactionLookup';
+import type { Lookup, Scope, Wait } from './receipts';
+import { included, nonceBlock, waitForBoundReceipt } from './transactionLookup';
 
 export type SafeIntent = { kind: 'deposit' | 'withdraw'; target: Address; units: string };
 
@@ -55,7 +55,7 @@ export async function submissionMode(client: PublicClient, scope: Wallet, connec
   }
   if (code !== '0x' && !/^0xef0100[0-9a-f]{40}$/i.test(code))
     throw Error('This contract wallet is not supported. Connect through Safe or use a direct account.');
-  return 'direct' as const;
+  return code === '0x' ? ('direct' as const) : ('delegated' as const);
 }
 
 const success = toEventSelector('ExecutionSuccess(bytes32,uint256)');
@@ -76,7 +76,8 @@ function safeEvent(row: EventRow, owner: Address) {
   return { id, ok: row.topics[0] === success };
 }
 
-function executionStatus(receipt: TransactionReceipt, owner: Address, id: Hash, target: Address) {
+function executionStatus(receipt: TransactionReceipt, binding: Wallet, id: Hash, claim: SafeIntent) {
+  const { owner } = binding;
   let start = 0;
   let match: { ok: boolean; logs: TransactionReceipt['logs'] } | undefined;
   for (const [index, row] of receipt.logs.entries()) {
@@ -88,7 +89,8 @@ function executionStatus(receipt: TransactionReceipt, owner: Address, id: Hash, 
     }
     start = index + 1;
   }
-  if (!match || receipt.logs.slice(start).some((row) => equal(row.address, target))) throw Error('Missing or ambiguous Safe execution.');
+  if (!match || receipt.logs.slice(start).some((row) => productEvent(row, binding, claim)))
+    throw Error('Missing or ambiguous Safe execution.');
   return match;
 }
 
@@ -102,9 +104,11 @@ const safeAbi = [
 ];
 let sdk: import('@safe-global/safe-apps-sdk').default | undefined;
 async function cancellation(client: PublicClient, scope: Wallet, id: Hash) {
-  const { default: SafeAppsSDK } = await import('@safe-global/safe-apps-sdk');
-  sdk ??= new SafeAppsSDK();
-  const details = await sdk.txs.getBySafeTxHash(id);
+  const details = await readWithTimeout(async () => {
+    const { default: SafeAppsSDK } = await import('@safe-global/safe-apps-sdk');
+    sdk ??= new SafeAppsSDK();
+    return sdk.txs.getBySafeTxHash(id);
+  });
   const info = details.detailedExecutionInfo;
   const call = details.txData;
   if (
@@ -120,34 +124,47 @@ async function cancellation(client: PublicClient, scope: Wallet, id: Hash) {
     throw Error('Missing cancelled Safe request.');
   const address = scope.owner;
   const nonce = BigInt(info.nonce);
-  const original = await client.readContract({
-    address,
-    abi: safeAbi,
-    functionName: 'getTransactionHash',
-    args: [
-      call.to.value as Address,
-      BigInt(call.value ?? 0),
-      (call.hexData ?? '0x') as Hash,
-      call.operation,
-      BigInt(info.safeTxGas),
-      BigInt(info.baseGas),
-      BigInt(info.gasPrice),
-      info.gasToken as Address,
-      info.refundReceiver.value as Address,
-      nonce
-    ]
-  });
+  const original = await readWithTimeout(() =>
+    client.readContract({
+      address,
+      abi: safeAbi,
+      functionName: 'getTransactionHash',
+      args: [
+        call.to.value as Address,
+        BigInt(call.value ?? 0),
+        (call.hexData ?? '0x') as Hash,
+        call.operation,
+        BigInt(info.safeTxGas),
+        BigInt(info.baseGas),
+        BigInt(info.gasPrice),
+        info.gasToken as Address,
+        info.refundReceiver.value as Address,
+        nonce
+      ]
+    })
+  );
   if (!equal(original, id)) throw Error('Unverified Safe nonce.');
-  const count = (blockNumber: bigint) => client.readContract({ address, abi: safeAbi, functionName: 'nonce', blockNumber });
-  const at = await nonceBlock(await client.getBlockNumber(), async (height) => (await count(height)) > nonce);
+  const count = (blockNumber: bigint) =>
+    readWithTimeout(() => client.readContract({ address, abi: safeAbi, functionName: 'nonce', blockNumber }));
+  const at = await nonceBlock(await readWithTimeout(() => client.getBlockNumber()), async (height) => (await count(height)) > nonce);
   if (!at || at < 1n) throw Error('Safe nonce not consumed.');
-  const [before, after, block] = await Promise.all([
-    count(at - 1n),
-    count(at),
-    client.getBlock({ blockNumber: at, includeTransactions: true })
-  ]);
-  if (before > nonce || after <= nonce || block.number !== at || !hash(block.hash)) throw Error('Missing Safe nonce transition.');
-  const logs = await client.getLogs({ address, blockHash: block.hash });
+  const block = await readWithTimeout(() => client.getBlock({ blockNumber: at, includeTransactions: true }));
+  if (block.number !== at || !hash(block.hash) || !hash(block.parentHash) || equal(block.parentHash, block.hash))
+    throw Error('Unverified cancellation block.');
+  const atHash = (blockHash: Hash) =>
+    readWithTimeout(() =>
+      client.readContract({
+        address,
+        abi: safeAbi,
+        functionName: 'nonce',
+        blockHash,
+        requireCanonical: true
+      })
+    );
+  const [before, after] = await Promise.all([atHash(block.parentHash), atHash(block.hash)]);
+  if (before > nonce || after <= nonce) throw Error('Missing Safe nonce transition.');
+  const logs = await readWithTimeout(() => client.getLogs({ address, blockHash: block.hash }));
+  orderedEvents(logs);
   const ids = new Set<string>();
   for (const row of logs) {
     const event = safeEvent(row, address);
@@ -163,23 +180,22 @@ async function cancellation(client: PublicClient, scope: Wallet, id: Hash) {
       throw Error('Conflicting cancellation evidence.');
     ids.add(event.id.toLowerCase());
   }
-  if (BigInt(ids.size) !== after - before || (await client.getChainId()) !== scope.chainId) throw Error('Incomplete Safe nonce evidence.');
+  if (BigInt(ids.size) !== after - before || (await readWithTimeout(() => client.getChainId())) !== scope.chainId)
+    throw Error('Incomplete Safe nonce evidence.');
   return { safeHash: id, status: 'cancelled' as const };
 }
 
 const transfer = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 amount)');
 const deposit = parseAbiItem('event Deposit(address indexed account,uint256 amount)');
 const withdrawal = parseAbiItem('event Withdrawal(address indexed account,uint256 amount)');
-function matchesApplication(logs: TransactionReceipt['logs'], owner: Address, claim: SafeIntent, chainId: number) {
-  if (claim.kind !== 'deposit' && claim.kind !== 'withdraw') return false;
+
+function productEvent(row: EventRow, { owner, chainId }: Wallet, claim: SafeIntent) {
+  if (!equal(row.address, claim.target) || (claim.kind !== 'deposit' && claim.kind !== 'withdraw')) return false;
+  const mint = claim.kind === 'deposit';
   const arb = wrappedNativeTokenConfig[42161];
   if (chainId === arb.chainId) {
-    if (!equal(claim.target, arb.wrappedAddress)) return false;
-    const matches = logs.filter((l) => equal(l.address, arb.wrappedAddress) && l.topics[0] === toEventSelector(transfer));
-    if (matches.length !== 1) return false;
-    const row = matches[0];
+    if (!equal(claim.target, arb.wrappedAddress) || row.topics[0] !== toEventSelector(transfer)) return false;
     const { args } = decodeEventLog({ abi: [transfer], topics: row.topics, data: row.data, strict: true });
-    const mint = claim.kind === 'deposit';
     return (
       equal(args.from, mint ? zeroAddress : owner) &&
       equal(args.to, mint ? owner : zeroAddress) &&
@@ -187,12 +203,71 @@ function matchesApplication(logs: TransactionReceipt['logs'], owner: Address, cl
       args.amount.toString() === claim.units
     );
   }
-  const event = claim.kind === 'deposit' ? deposit : withdrawal;
-  const matches = logs.filter((l) => equal(l.address, claim.target) && l.topics[0] === toEventSelector(event));
-  if (matches.length !== 1) return false;
-  const row = matches[0];
+  const event = mint ? deposit : withdrawal;
+  if (row.topics[0] !== toEventSelector(event)) return false;
   const { args } = decodeEventLog({ abi: [deposit, withdrawal], topics: row.topics, data: row.data, strict: true });
   return equal(args.account, owner) && args.amount > 0n && args.amount.toString() === claim.units;
+}
+
+function exactlyOne(logs: TransactionReceipt['logs'], binding: Wallet, claim: SafeIntent) {
+  return logs.filter((row) => productEvent(row, binding, claim)).length === 1;
+}
+
+function orderedEvents(logs: TransactionReceipt['logs']) {
+  let previous = -1;
+  for (const row of logs) {
+    if (!Number.isSafeInteger(row.logIndex) || row.logIndex <= previous) throw Error('Conflicting log order.');
+    previous = row.logIndex;
+  }
+}
+
+async function verifyReceipt(client: PublicClient, receipt: TransactionReceipt, chainId: number) {
+  const transaction = await readWithTimeout(() => included(client, receipt));
+  if (
+    !equal(transaction.from, receipt.from) ||
+    !/^0x[0-9a-f]{40}$/i.test(transaction.from) ||
+    (await readWithTimeout(() => client.getChainId())) !== chainId
+  )
+    throw Error('Inconsistent execution transaction.');
+  orderedEvents(receipt.logs);
+  if (
+    receipt.logs.some(
+      (row) =>
+        row.removed ||
+        !equal(row.transactionHash, receipt.transactionHash) ||
+        row.blockNumber !== receipt.blockNumber ||
+        !equal(row.blockHash, receipt.blockHash)
+    )
+  )
+    throw Error('Conflicting event identity.');
+  return transaction;
+}
+
+// A delegated account can send on its own or use a sponsor. Only a direct
+// transaction owns the account nonce. A sponsor must prove the application
+// result on the exact transaction hash the connected wallet returned.
+export async function readDelegatedExecution(client: PublicClient, binding: Lookup, options: Parameters<Wait>[0]) {
+  const { owner, chainId, delegated, proof } = binding;
+  if (!delegated || binding.safe || (await readWithTimeout(() => client.getChainId())) !== chainId)
+    throw Error('Delegated intent or chain unavailable.');
+  if (proof) return waitForBoundReceipt(client, options, binding);
+  const tx = await readWithTimeout(() => client.getTransaction({ hash: options.hash })).catch(() => undefined);
+  if (tx && !equal(tx.hash, options.hash)) throw Error('Unexpected transaction hash.');
+  if (tx && equal(tx.from, owner)) return waitForBoundReceipt(client, options, binding, tx);
+  const receipt = await readWithTimeout(() => client.getTransactionReceipt({ hash: options.hash }));
+  if (!equal(receipt.transactionHash, options.hash) || (receipt.status !== 'success' && receipt.status !== 'reverted'))
+    throw Error('Unverified delegated receipt.');
+  const mined = await verifyReceipt(client, receipt, chainId);
+  if (
+    tx &&
+    (!equal(tx.from, mined.from) ||
+      (tx.blockHash != null && !equal(tx.blockHash, receipt.blockHash)) ||
+      (tx.blockNumber != null && tx.blockNumber !== receipt.blockNumber))
+  )
+    throw Error('Conflicting delegated transaction.');
+  if (equal(mined.from, owner)) return waitForBoundReceipt(client, options, binding, mined);
+  if (receipt.status === 'success' && !exactlyOne(receipt.logs, binding, delegated)) throw Error('Sponsored operation is not verified.');
+  return { transactionHash: options.hash, status: receipt.status };
 }
 
 type Status = {
@@ -207,17 +282,13 @@ type Status = {
   }[];
 };
 
-export function readSafeExecution(client: PublicClient, connector: Connector | undefined, binding: Lookup, id: Hash) {
-  return readWithTimeout(() => lookupSafe(client, connector, binding, id));
-}
-
-async function lookupSafe(client: PublicClient, connector: Connector | undefined, binding: Lookup, id: Hash) {
-  const { owner, safe, chainId } = binding;
-  if (!safe || (await client.getChainId()) !== chainId) throw Error('Safe intent or network unavailable.');
-  const provider = await connectedSafe(connector, binding);
+export async function readSafeExecution(client: PublicClient, connector: Connector | undefined, binding: Lookup, id: Hash) {
+  const { safe, chainId } = binding;
+  if (!safe || (await readWithTimeout(() => client.getChainId())) !== chainId) throw Error('Safe intent or network unavailable.');
+  const provider = await readWithTimeout(() => connectedSafe(connector, binding));
   // The provider rewrites the hash in eth_getTransactionReceipt. Ask for
   // the execution candidate and independently read its public receipt.
-  const result = (await provider.request({ method: 'wallet_getCallsStatus', params: [id] })) as Status;
+  const result = (await readWithTimeout(() => provider.request({ method: 'wallet_getCallsStatus', params: [id] }))) as Status;
   if (!equal(result?.id, id) || !onChain(result.chainId, chainId)) throw Error('Conflicting Safe response.');
   if (result.status === 100 && result.receipts === undefined) return { safeHash: id, status: 'queued' as const };
   if (result.status === 400 && !result.receipts?.length) return cancellation(client, binding, id);
@@ -232,7 +303,7 @@ async function lookupSafe(client: PublicClient, connector: Connector | undefined
     !/^0x[0-9a-f]+$/i.test(proof.blockNumber)
   )
     throw Error('Incomplete execution reference.');
-  const receipt = await client.getTransactionReceipt({ hash: proof.transactionHash });
+  const receipt = await readWithTimeout(() => client.getTransactionReceipt({ hash: proof.transactionHash as Hash }));
   if (
     receipt.status !== 'success' ||
     !equal(receipt.transactionHash, proof.transactionHash) ||
@@ -241,21 +312,9 @@ async function lookupSafe(client: PublicClient, connector: Connector | undefined
   ) {
     throw Error('Inconsistent Safe execution receipt.');
   }
-  const transaction = await included(client, receipt);
-  if (!equal(transaction.from, receipt.from) || (await client.getChainId()) !== chainId) throw Error('Inconsistent execution transaction.');
-  if (
-    receipt.logs.some(
-      (l) =>
-        l.removed ||
-        !equal(l.transactionHash, receipt.transactionHash) ||
-        l.blockNumber !== receipt.blockNumber ||
-        !equal(l.blockHash, receipt.blockHash)
-    )
-  ) {
-    throw Error('Conflicting event identity.');
-  }
-  const { ok, logs } = executionStatus(receipt, owner, id, safe.target);
+  await verifyReceipt(client, receipt, chainId);
+  const { ok, logs } = executionStatus(receipt, binding, id, safe);
   if (result.status !== (ok ? 200 : 500) || proof.status !== (ok ? '0x1' : '0x0')) throw Error('Conflicting Safe status.');
-  if (ok && !matchesApplication(logs, owner, safe, chainId)) throw Error('Matching application event unavailable.');
+  if (ok && !exactlyOne(logs, binding, safe)) throw Error('Matching application event unavailable.');
   return { safeHash: id, transactionHash: receipt.transactionHash, status: ok ? ('success' as const) : ('reverted' as const) };
 }
