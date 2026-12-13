@@ -1,143 +1,106 @@
-import { useEffect } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-
-// material-ui
-import { styled, useTheme } from '@mui/material/styles';
-import useMediaQuery from '@mui/material/useMediaQuery';
-import AppBar from '@mui/material/AppBar';
+import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { Outlet, useHref, useLocation, useNavigate } from 'react-router-dom';
+import { useIntl } from 'react-intl';
+import { AppShell } from '@cp0x/pi-ui';
 import Container from '@mui/material/Container';
-import Toolbar from '@mui/material/Toolbar';
-import Box from '@mui/material/Box';
 
-// project imports
-import Footer from './Footer';
-import Header from './Header';
-import MainContentStyled from './MainContentStyled';
-import Loader from 'ui-component/Loader';
+import ConnectButtonCustom from 'components/ConnectButtonCustom';
+import LanguageSwitcher from 'components/LanguageSwitcher';
+import { donate, footerLinks, socials } from './Footer';
+import { menuItems } from './Header/MenuItems';
+import './MainLayout.css';
 
-import { MenuOrientation, ThemeMode } from 'config';
-import useConfig from 'hooks/useConfig';
-import { handlerDrawerOpen, useGetMenuMaster } from 'api/menu';
-import Tabs from '@mui/material/Tabs';
-import Tab, { TabProps } from '@mui/material/Tab';
-import MainCard from '../../ui-component/cards/MainCard';
-
-// ==============================|| MAIN LAYOUT ||============================== //
-
-// icon tab style
-const AntTabs = styled(Tabs)(({ theme }) => ({
-  background: theme.palette.mode === ThemeMode.DARK ? theme.palette.dark[800] : theme.palette.primary.light,
-  width: 'fit-content',
-  borderBottom: 'none', // убираем бордер
-  '& .MuiTabs-flexContainer': {
-    border: '1px solid',
-    borderRadius: '12px',
-    borderColor: '#3F3F3F',
-    height: '61px'
-  },
-  '& .MuiTabs-scroller': {
-    borderBottom: 'none'
-  },
-  borderRadius: '12px',
-  boxShadow: 'none',
-  '& .MuiTabs-indicator': {
-    backgroundColor: theme.palette.secondary.main,
-    height: 0 // скрываем индикатор активного таба
-  }
-}));
-
-// style constant
-const AntTab = styled((props: TabProps) => <Tab disableRipple {...props} />)(({ theme }) => ({
-  textTransform: 'none',
-  minWidth: 0,
-  fontWeight: theme.typography.fontWeightRegular,
-  fontFamily: 'Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
-  // fontWeight: 500, // Medium
-  fontSize: '16px',
-  color: theme.palette.grey[100],
-  '&.MuiTab-root': {
-    borderRight: '1px solid #3F3F3F',
-    borderColor: '#3F3F3F',
-    minWidth: '125px'
-  },
-  '&:hover': {
-    color: theme.palette.grey[500],
-    opacity: 1
-  },
-  '&.Mui-selected': {
-    color: theme.palette.background.default,
-    backgroundColor: theme.palette.secondary.main,
-    fontWeight: theme.typography.fontWeightMedium
-  },
-  '&.Mui-focusVisible': {
-    backgroundColor: theme.palette.secondary.main
-  }
-}));
 export default function MainLayout() {
-  const theme = useTheme();
-  const downMD = useMediaQuery(theme.breakpoints.down('md'));
-
-  const { borderRadius, container, miniDrawer, menuOrientation } = useConfig();
-  const { menuMaster, menuMasterLoading } = useGetMenuMaster();
-  const drawerOpen = menuMaster?.isDashboardDrawerOpened;
-
-  const tabs = [
-    { label: 'Dashboard', path: 'dashboard', iconPosition: 'top' },
-    { label: 'Earn', path: 'earn', iconPosition: 'top' },
-    { label: 'Borrow', path: 'borrow', iconPosition: 'top' }
-  ];
-
+  const intl = useIntl();
+  const shellRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const homeHref = useHref('/');
   const location = useLocation();
-  const currentTabIndex = tabs.findIndex((tab) => location.pathname.includes(tab.path));
 
-  const handleChange = (event: React.SyntheticEvent, newValue: number) => {
-    navigate(`/${tabs[newValue].path}`);
+  const nav = menuItems.map(({ titleId, href, opensInNewTab }) => ({
+    label: intl.formatMessage({ id: titleId }),
+    href: href === '/' ? homeHref : href,
+    active: href === '/' && location.pathname === '/',
+    newTab: opensInNewTab === true
+  }));
+  const localizedFooterLinks = footerLinks.map(({ href, label, labelId }) => ({
+    href,
+    label: labelId === undefined ? label : intl.formatMessage({ id: labelId, defaultMessage: label }),
+    newTab: /^https?:/.test(href)
+  }));
+  const socialLinks = socials.map(({ labelId, label, ...social }) => ({
+    ...social,
+    label: intl.formatMessage({ id: labelId, defaultMessage: label })
+  }));
+
+  const handleShellClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element)) return;
+    const link = event.target.closest<HTMLAnchorElement>('a[href]');
+    const header = link?.closest('header');
+    if (!link || header?.parentElement?.parentElement !== event.currentTarget) return;
+
+    if (
+      link.getAttribute('href') !== homeHref ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    // Home is the one page: on it, replace the entry as a router link does, so Back leaves the site in one step.
+    navigate('/', { replace: location.pathname === '/' && location.search === '' && location.hash === '' });
   };
 
-  useEffect(() => {
-    handlerDrawerOpen(!miniDrawer);
-  }, [miniDrawer]);
+  useLayoutEffect(() => {
+    const header = shellRef.current?.querySelector<HTMLElement>(':scope > div > header');
+    if (!header) return;
 
-  useEffect(() => {
-    downMD && handlerDrawerOpen(false);
-  }, [downMD]);
+    const rootStyle = document.documentElement.style;
+    const updateHeaderHeight = () => rootStyle.setProperty('--app-header-h', `${header.offsetHeight}px`);
+    updateHeaderHeight();
 
-  const isHorizontal = menuOrientation === MenuOrientation.HORIZONTAL && !downMD;
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(updateHeaderHeight);
+    resizeObserver?.observe(header, { box: 'border-box' });
 
-  if (menuMasterLoading) return <Loader />;
+    return () => {
+      resizeObserver?.disconnect();
+      rootStyle.removeProperty('--app-header-h');
+    };
+  }, []);
 
   return (
-    <Box sx={{ display: 'flex' }}>
-      {/* header */}
-      <AppBar enableColorOnDark position="fixed" color="inherit" elevation={0} sx={{ bgcolor: 'background.default' }}>
-        <Toolbar sx={{ py: 0.75, px: isHorizontal ? 1.25 : 2, minHeight: '52px' }}>
-          <Header />
-        </Toolbar>
-      </AppBar>
-
-      {/* main content */}
-      <MainContentStyled {...{ borderRadius, menuOrientation, open: drawerOpen, marginTop: 60 }}>
-        <Container
-          component="main"
-          id="main-content"
-          maxWidth={'lg'}
-          sx={{
-            ...(!container && { px: { xs: 0 } }),
-            minHeight: 'calc(100vh - 200px)',
-            display: 'flex',
-            flexDirection: 'column'
-          }}
-        >
-          <MainCard>
-            <Box sx={{ pt: 1.5 }}>
-              <Outlet />
-            </Box>
-          </MainCard>
+    <div ref={shellRef} className="wrap-shell" onClick={handleShellClick}>
+      <AppShell
+        product="Wrap"
+        homeHref={homeHref}
+        nav={nav}
+        labels={{
+          menu: intl.formatMessage({ id: 'site.openMenu', defaultMessage: 'Open site menu' }),
+          closeMenu: intl.formatMessage({ id: 'site.closeMenu', defaultMessage: 'Close site menu' }),
+          nav: intl.formatMessage({ id: 'site.linksLabel', defaultMessage: 'cp0x site links' }),
+          copied: intl.formatMessage({ id: 'common.copied', defaultMessage: 'Copied' }),
+          copyFailed: intl.formatMessage({ id: 'common.addressCopyFailed', defaultMessage: 'Failed to copy address' }),
+          copyAddress: (label) => intl.formatMessage({ id: 'common.copyLabelAddress', defaultMessage: 'Copy {label} address' }, { label })
+        }}
+        actions={
+          <>
+            <LanguageSwitcher />
+            <ConnectButtonCustom chainStatus="icon" />
+          </>
+        }
+        donate={donate}
+        socials={socialLinks}
+        footerLinks={localizedFooterLinks}
+      >
+        <Container data-ui="page" id="main-content" maxWidth="lg" sx={{ pt: 2, pb: 4 }}>
+          <Outlet />
         </Container>
-        {/* footer */}
-        <Footer />
-      </MainContentStyled>
-    </Box>
+      </AppShell>
+    </div>
   );
 }

@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { useIntl } from 'react-intl';
 import { Box, Button, CircularProgress, Paper, TextField, Typography } from '@mui/material';
-import { alpha, useTheme } from '@mui/material/styles';
 
 type Status = 'idle' | 'submitting' | 'success' | 'error';
 
 export function SuggestToken() {
-  const theme = useTheme();
   const intl = useIntl();
   const [token, setToken] = useState('');
   const [status, setStatus] = useState<Status>('idle');
@@ -40,17 +38,9 @@ export function SuggestToken() {
   };
 
   return (
-    <Box component="section" aria-labelledby="suggest-token-heading" sx={{ width: '100%', maxWidth: 460, mt: 5, mb: 4 }}>
-      <Paper
-        elevation={0}
-        sx={{
-          borderRadius: 4,
-          p: 3,
-          border: `1px solid ${alpha(theme.palette.text.primary, 0.1)}`,
-          bgcolor: alpha(theme.palette.background.paper, 0.96)
-        }}
-      >
-        <Typography id="suggest-token-heading" component="h2" variant="h5" fontWeight={700} mb={0.75}>
+    <Box component="section" aria-labelledby="suggest-token-heading" sx={{ width: '100%', maxWidth: 460 }}>
+      <Paper elevation={0} sx={{ borderRadius: 'var(--r-card)', p: { xs: 2, sm: 3 } }}>
+        <Typography id="suggest-token-heading" component="h2" variant="h5" mb={0.75}>
           {intl.formatMessage({ id: 'suggest.title' })}
         </Typography>
         <Typography id="suggest-token-description" variant="body2" color="text.secondary" mb={2.5}>
@@ -72,10 +62,14 @@ export function SuggestToken() {
               'aria-describedby': 'suggest-token-description',
               'aria-invalid': status === 'error'
             }}
-            sx={{ mb: 2 }}
+            sx={{
+              mb: 2,
+              '& .MuiOutlinedInput-root': { boxShadow: 'inset 0 0 0 1px var(--dim)' },
+              '& .MuiOutlinedInput-input::placeholder': { color: 'var(--muted)', opacity: 1 }
+            }}
           />
 
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
             <Button
               type="submit"
               variant="outlined"

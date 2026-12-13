@@ -11,10 +11,9 @@ import * as serviceWorker from 'serviceWorker';
 import { config } from './wagmi-config';
 
 import 'assets/scss/style.scss';
-import '@fontsource/roboto/300.css';
-import '@fontsource/roboto/400.css';
-import '@fontsource/roboto/500.css';
-import '@fontsource/roboto/700.css';
+import '@rainbow-me/rainbowkit/styles.css';
+import '@cp0x/pi-ui/style.css';
+import './index.css';
 
 globalThis.Buffer = Buffer;
 

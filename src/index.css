@@ -1,0 +1,40 @@
+.MuiAlert-root.MuiAlert-colorInfo {
+  color: var(--ink2);
+  background-color: var(--surface3);
+}
+
+.MuiAlert-message,
+.MuiSnackbarContent-message,
+.notistack-Snackbar .notistack-MuiContent {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notistack-Snackbar .notistack-MuiContent {
+  border-radius: var(--r-control);
+  box-shadow: var(--sh-menu);
+}
+
+.notistack-Snackbar .notistack-MuiContent-success {
+  color: var(--green);
+  background: linear-gradient(var(--green-bg), var(--green-bg)), var(--surface2);
+}
+
+.notistack-Snackbar .notistack-MuiContent-warning {
+  color: var(--amber);
+  background: linear-gradient(var(--amber-bg), var(--amber-bg)), var(--surface2);
+}
+
+.notistack-Snackbar .notistack-MuiContent-error {
+  color: var(--red);
+  background: linear-gradient(var(--red-bg), var(--red-bg)), var(--surface2);
+}
+
+.notistack-Snackbar .notistack-MuiContent-info {
+  color: var(--ink2);
+  background: var(--surface3);
+}
+
+w3m-snackbar {
+  display: none !important;
+}

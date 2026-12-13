@@ -1,0 +1,65 @@
+html {
+  scroll-padding-block-start: var(--app-header-h, 0px);
+}
+
+.wrap-shell > div > header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1100;
+  background: var(--bg);
+}
+
+.wrap-shell > div > header nav a {
+  border-radius: var(--r-chip);
+}
+
+.wrap-shell > div > header > nav a {
+  padding: 4px 8px;
+}
+
+.wrap-shell > div > header nav a:hover {
+  color: var(--ink2);
+  background: var(--menu-hover);
+}
+
+@media (max-width: 899px) {
+  .wrap-shell > div > header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 64px;
+    padding-block: 8px;
+  }
+
+  .wrap-shell > div > header > :last-child {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 639px) {
+  .wrap-shell > div > header {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+}
+
+.MuiTooltip-popper .MuiTooltip-tooltip,
+.MuiMenu-list .MuiMenuItem-root {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.MuiCircularProgress-root.MuiCircularProgress-colorPrimary {
+  color: var(--muted);
+}
+
+.MuiLinearProgress-root {
+  border-radius: var(--r-pill);
+  background-color: var(--ring-track);
+}
+
+.MuiLinearProgress-root .MuiLinearProgress-bar {
+  border-radius: inherit;
+  background-color: var(--muted);
+}

@@ -12,6 +12,14 @@
   "nav.menu.open.aria": "打开导航菜单",
   "nav.menu.close.aria": "关闭导航菜单",
 
+  "site.openMenu": "打开站点菜单",
+  "site.closeMenu": "关闭站点菜单",
+  "site.linksLabel": "cp0x 站点链接",
+  "common.copied": "已复制",
+  "common.addressCopyFailed": "复制地址失败",
+  "common.copyLabelAddress": "复制{label}地址",
+  "footer.openSource": "开源",
+
   "footer.logo.aria": "cp0x — 返回首页",
   "footer.social.aria": "cp0x 社交链接",
   "footer.social.telegram.aria": "cp0x 的 Telegram",

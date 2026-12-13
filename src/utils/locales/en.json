@@ -12,6 +12,14 @@
   "nav.menu.open.aria": "Open navigation menu",
   "nav.menu.close.aria": "Close navigation menu",
 
+  "site.openMenu": "Open site menu",
+  "site.closeMenu": "Close site menu",
+  "site.linksLabel": "cp0x site links",
+  "common.copied": "Copied",
+  "common.addressCopyFailed": "Failed to copy address",
+  "common.copyLabelAddress": "Copy {label} address",
+  "footer.openSource": "Open source",
+
   "footer.logo.aria": "cp0x — go to home page",
   "footer.social.aria": "cp0x social links",
   "footer.social.telegram.aria": "cp0x on Telegram",
