@@ -5,7 +5,7 @@ import { Alert, Box, Button, FormControl, IconButton, MenuItem, Paper, Select, S
 import SwapVertIcon from '@mui/icons-material/SwapVert';
 import type { SelectChangeEvent } from '@mui/material/Select';
 import { alpha, useTheme } from '@mui/material/styles';
-import { useAccount, useBalance, useChainId, useReadContract, useSwitchChain } from 'wagmi';
+import { useAccount, useBalance, useReadContract, useSwitchChain } from 'wagmi';
 import { formatEther, parseEther } from 'viem';
 
 import { wethABI } from '@/appconfig/abi/weth';
@@ -67,8 +67,8 @@ const parseAmount = (value: string) => {
 export default function WrapPage() {
   const theme = useTheme();
   const intl = useIntl();
-  const { address, isConnected } = useAccount();
-  const walletChainId = useChainId();
+  const { address, isConnected, chainId } = useAccount();
+  const walletChainId = chainId ?? 0;
   const { switchChainAsync, isPending: isSwitchingChain } = useSwitchChain();
 
   const [mode, setMode] = useState<Mode>('wrap');
@@ -78,6 +78,8 @@ export default function WrapPage() {
 
   const { sendTransaction, txState, txError, resetTx, transaction, explorer, check } = useWriteTransaction(selectedChainId, address);
   const revision = useRef(0);
+  const pendingDraft = useRef<{ revision: number; originalHash: string } | null>(null);
+  const refreshed = useRef<string | null>(null);
   const selectedChain = wrappedNativeTokenConfig[selectedChainId];
   const walletChainSupported = walletChainId in wrappedNativeTokenConfig;
   const isWalletOnSelectedChain = walletChainId === selectedChainId;
@@ -132,10 +134,22 @@ export default function WrapPage() {
   }, [address, resetTx, walletChainId, walletChainSupported]);
 
   useEffect(() => {
-    if (transaction?.status === 'confirmed') {
-      void refetchNativeBalance();
-      void refetchWrappedBalance();
+    if (!transaction || transaction.status === 'waiting' || transaction.status === 'unknown') {
+      refreshed.current = null;
+      return;
     }
+    const submitted = pendingDraft.current;
+    if (submitted?.originalHash === transaction.originalHash) {
+      pendingDraft.current = null;
+      if (transaction.status === 'confirmed' && submitted.revision === revision.current) setAmount('');
+    }
+    // A replacement may move a different amount. Even a revert or a
+    // cancellation can change the native balance.
+    const identity = [transaction.owner, transaction.chainId, transaction.hash].join(':');
+    if (refreshed.current === identity) return;
+    refreshed.current = identity;
+    void refetchNativeBalance();
+    void refetchWrappedBalance();
   }, [transaction, refetchNativeBalance, refetchWrappedBalance]);
 
   useEffect(() => {
@@ -209,7 +223,12 @@ export default function WrapPage() {
       mode === 'wrap'
         ? await sendTransaction({ ...common, functionName: 'deposit', value: amountValue as never }, summary)
         : await sendTransaction({ ...common, functionName: 'withdraw', args: [amountValue] }, summary);
-    if (result?.status === 'confirmed' && draft === revision.current) setAmount('');
+    if (draft !== revision.current) return;
+    if (result?.status === 'unknown' || result?.status === 'waiting') {
+      pendingDraft.current = { revision: draft, originalHash: result.originalHash };
+    } else if (result?.status === 'confirmed') {
+      setAmount('');
+    }
   };
 
   // The panel is marked up as a <form> purely for semantics/landmarks. Submission

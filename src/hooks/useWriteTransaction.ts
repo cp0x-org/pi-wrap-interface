@@ -21,8 +21,18 @@ export const useWriteTransaction = (chainId: number, owner?: Address) => {
     signing.current = prompt;
     setAttempt(prompt);
     try {
+      const mode = await observation.prepare();
+      const operation = config.functionName;
+      if (operation !== 'deposit' && operation !== 'withdraw') throw Error('Unsupported operation.');
+      const amount = operation === 'deposit' ? config.value : config.args?.[0];
+      if (mode === 'safe' && (typeof amount !== 'bigint' || amount <= 0n)) throw Error('Missing submitted amount.');
       const outcome = await receipts.submit(
-        { ...scope, label: config.functionName as string, summary },
+        {
+          ...scope,
+          label: operation,
+          summary,
+          safe: mode === 'safe' ? { kind: operation, target: config.address, units: String(amount) } : undefined
+        },
         async () => {
           const hash = await writeContractAsync(config);
           signing.current = null;

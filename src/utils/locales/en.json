@@ -1,4 +1,6 @@
 {
+  "receipt.safe": "Safe operation",
+  "receipt.safePending": "Reconnect the submitting Safe to check execution. No further signature is needed.",
   "receipt.waiting": "Waiting for confirmation.",
   "receipt.unknown": "Confirmation unavailable. Check this transaction before submitting again.",
   "receipt.confirmed": "Transaction confirmed.",
