@@ -1,4 +1,14 @@
 {
+  "receipt.waiting": "Waiting for confirmation.",
+  "receipt.unknown": "Confirmation unavailable. Check this transaction before submitting again.",
+  "receipt.confirmed": "Transaction confirmed.",
+  "receipt.reverted": "Transaction reverted.",
+  "receipt.cancelled": "Transaction cancelled.",
+  "receipt.replaced": "Replaced by a different transaction.",
+  "receipt.view": "Transaction",
+  "receipt.original": "Original",
+  "receipt.check": "Check status",
+  "receipt.volatile": "Keep this tab open. The transaction could not be saved for reload.",
   "app.loading": "Loading interface",
 
   "header.logo.aria": "cp0x Wrap — go to home page",

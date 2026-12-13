@@ -1,68 +1,54 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useWaitForTransactionReceipt, useWriteContract } from 'wagmi';
+import { useCallback, useRef, useState } from 'react';
+import { useWriteContract } from 'wagmi';
+import type { Address } from 'viem';
+import { useReceipt } from './useReceipt';
+import { receipts } from 'utils/receipts';
 
-export type TxState = 'idle' | 'submitting' | 'submitted' | 'confirmed' | 'error';
+type Attempt = { key: string; error?: Error };
 
-export const useWriteTransaction = () => {
-  const [txState, setTxState] = useState<TxState>('idle');
-  const [txHash, setTxHash] = useState<`0x${string}` | undefined>(undefined);
-  const [txError, setTxError] = useState<Error | null>(null);
-  const [isCompleted, setIsCompleted] = useState(false);
-
+export const useWriteTransaction = (chainId: number, owner?: Address) => {
+  const scope = owner ? { owner, chainId, operation: 'wrap' } : undefined;
+  const observation = useReceipt(scope);
+  const { key, transaction, wait } = observation;
   const { writeContractAsync } = useWriteContract();
+  const [attempt, setAttempt] = useState<Attempt>();
+  const signing = useRef<Attempt | null>(null);
+  const current = attempt?.key === key ? attempt : undefined;
 
-  const {
-    isSuccess: isTxConfirmed,
-    isError: isTxConfirmError,
-    error: txConfirmError
-  } = useWaitForTransactionReceipt({
-    hash: txHash,
-    query: { enabled: !!txHash }
-  });
-
-  const sendTransaction = useCallback(
-    async (config: Parameters<typeof writeContractAsync>[0]) => {
-      try {
-        setTxState('submitting');
-        setTxError(null);
-        setIsCompleted(false);
-        setTxHash(undefined);
-
-        const hash = await writeContractAsync(config);
-        setTxHash(hash);
-        setTxState('submitted');
-      } catch (err) {
-        setTxState('error');
-        setTxError(err as Error);
-      }
-    },
-    [writeContractAsync]
-  );
-
-  useEffect(() => {
-    if (isTxConfirmed && txState === 'submitted') {
-      setTxState('confirmed');
-      setIsCompleted(true);
-    } else if (isTxConfirmError && txState === 'submitted') {
-      setTxState('error');
-      setTxError(txConfirmError as Error);
+  const sendTransaction = async (config: Parameters<typeof writeContractAsync>[0], summary: string) => {
+    if (!scope || signing.current || observation.pending || observation.signing) return;
+    const prompt = { key };
+    signing.current = prompt;
+    setAttempt(prompt);
+    try {
+      const outcome = await receipts.submit(
+        { ...scope, label: config.functionName as string, summary },
+        async () => {
+          const hash = await writeContractAsync(config);
+          signing.current = null;
+          setAttempt((active) => (active === prompt ? undefined : active));
+          return hash;
+        },
+        wait
+      );
+      return outcome;
+    } catch (error) {
+      setAttempt({ key, error: error instanceof Error ? error : new Error(String(error)) });
+    } finally {
+      if (signing.current === prompt) signing.current = null;
     }
-  }, [isTxConfirmed, isTxConfirmError, txConfirmError, txState]);
-
-  const resetTx = useCallback(() => {
-    setTxState('idle');
-    setTxHash(undefined);
-    setTxError(null);
-    setIsCompleted(false);
-  }, []);
-
-  return {
-    sendTransaction,
-    txState,
-    txHash,
-    txError,
-    isCompleted,
-    isTxConfirmed,
-    resetTx
   };
+
+  // A draft reset can dismiss only a pre-submission error.
+  const resetTx = useCallback(() => setAttempt((previous) => (previous?.error ? undefined : previous)), []);
+  const txState = observation.pending
+    ? 'submitted'
+    : observation.signing
+      ? 'submitting'
+      : current?.error
+        ? 'error'
+        : attempt && !attempt.error
+          ? 'submitting'
+          : 'idle';
+  return { ...observation, sendTransaction, txState, txError: current?.error ?? null, resetTx, transaction };
 };

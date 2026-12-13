@@ -1,19 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  FormControl,
-  IconButton,
-  MenuItem,
-  Paper,
-  Select,
-  Stack,
-  Typography
-} from '@mui/material';
+import { Alert, Box, Button, FormControl, IconButton, MenuItem, Paper, Select, Stack, Typography } from '@mui/material';
 import SwapVertIcon from '@mui/icons-material/SwapVert';
 import type { SelectChangeEvent } from '@mui/material/Select';
 import { alpha, useTheme } from '@mui/material/styles';
@@ -27,7 +15,8 @@ import { TokenIcon } from 'components/TokenIcon';
 import { WrapFaq } from 'components/WrapFaq';
 import { SuggestToken } from 'components/SuggestToken';
 import { useWriteTransaction } from 'hooks/useWriteTransaction';
-import { dispatchError, dispatchSuccess, parseError } from 'utils/snackbar';
+import ReceiptNotice from 'components/ReceiptNotice';
+import { dispatchError, parseError } from 'utils/snackbar';
 
 type Mode = 'wrap' | 'unwrap';
 
@@ -81,13 +70,14 @@ export default function WrapPage() {
   const { address, isConnected } = useAccount();
   const walletChainId = useChainId();
   const { switchChainAsync, isPending: isSwitchingChain } = useSwitchChain();
-  const { sendTransaction, txState, txError, resetTx } = useWriteTransaction();
 
   const [mode, setMode] = useState<Mode>('wrap');
   const [selectedChainId, setSelectedChainId] = useState<WrappedNativeChainId>(DEFAULT_CHAIN_ID);
   const [amount, setAmount] = useState('');
   const [isSwapping, setIsSwapping] = useState(false);
 
+  const { sendTransaction, txState, txError, resetTx, transaction, explorer, check } = useWriteTransaction(selectedChainId, address);
+  const revision = useRef(0);
   const selectedChain = wrappedNativeTokenConfig[selectedChainId];
   const walletChainSupported = walletChainId in wrappedNativeTokenConfig;
   const isWalletOnSelectedChain = walletChainId === selectedChainId;
@@ -128,35 +118,36 @@ export default function WrapPage() {
   const hasAmount = amountValue !== null && amountValue > 0n;
   const hasInsufficientBalance = !!amountValue && fromBalance !== undefined && amountValue > fromBalance;
   const isBalanceLoading = isNativeBalanceLoading || isWrappedBalanceLoading;
-  const isTxBusy = txState === 'submitting' || txState === 'submitted';
+  const signing = txState === 'submitting';
+  const isTxBusy = signing || txState === 'submitted';
+  const observing = isTxBusy && transaction?.status !== 'unknown';
 
   useEffect(() => {
+    revision.current++;
     if (walletChainSupported) {
       setSelectedChainId(walletChainId as WrappedNativeChainId);
       setAmount('');
       resetTx();
     }
-  }, [resetTx, walletChainId, walletChainSupported]);
+  }, [address, resetTx, walletChainId, walletChainSupported]);
 
   useEffect(() => {
-    if (txState === 'confirmed') {
-      dispatchSuccess(intl.formatMessage({ id: mode === 'wrap' ? 'tx.completed.wrap' : 'tx.completed.unwrap' }));
-      setAmount('');
-      refetchNativeBalance();
-      refetchWrappedBalance();
-      resetTx();
+    if (transaction?.status === 'confirmed') {
+      void refetchNativeBalance();
+      void refetchWrappedBalance();
     }
+  }, [transaction, refetchNativeBalance, refetchWrappedBalance]);
 
-    if (txState === 'error') {
-      dispatchError(parseError(txError, intl.formatMessage({ id: 'tx.failed' })));
-    }
-  }, [intl, mode, refetchNativeBalance, refetchWrappedBalance, resetTx, txError, txState]);
+  useEffect(() => {
+    if (txState === 'error') dispatchError(parseError(txError, intl.formatMessage({ id: 'tx.failed' })));
+  }, [intl, txError, txState]);
 
   const handleNetworkChange = useCallback(
     async (event: SelectChangeEvent<number>) => {
       const nextChainId = Number(event.target.value) as WrappedNativeChainId;
       const previousChainId = selectedChainId;
 
+      revision.current++;
       setSelectedChainId(nextChainId);
       setAmount('');
       resetTx();
@@ -174,7 +165,8 @@ export default function WrapPage() {
   );
 
   const handleSwap = () => {
-    if (isTxBusy) return;
+    if (signing) return;
+    revision.current++;
     setIsSwapping(true);
     setTimeout(() => setIsSwapping(false), 300);
     setMode((prev) => (prev === 'wrap' ? 'unwrap' : 'wrap'));
@@ -186,12 +178,14 @@ export default function WrapPage() {
     const nextValue = event.target.value;
     if (!amountPattern.test(nextValue)) return;
 
+    revision.current++;
     setAmount(nextValue);
     if (txState === 'error') resetTx();
   };
 
   const handleMax = () => {
     if (fromBalance === undefined) return;
+    revision.current++;
     setAmount(formatEther(fromBalance));
     resetTx();
   };
@@ -208,21 +202,14 @@ export default function WrapPage() {
       return;
     }
 
-    if (mode === 'wrap') {
-      await sendTransaction({
-        abi: wethABI.abi,
-        address: selectedChain.wrappedAddress,
-        functionName: 'deposit',
-        value: amountValue as never
-      });
-    } else {
-      await sendTransaction({
-        abi: wethABI.abi,
-        address: selectedChain.wrappedAddress,
-        functionName: 'withdraw',
-        args: [amountValue]
-      });
-    }
+    const draft = ++revision.current;
+    const summary = selectedChain.chainName + ' · ' + formatEther(amountValue) + ' ' + fromSymbol + ' → ' + toSymbol;
+    const common = { abi: wethABI.abi, address: selectedChain.wrappedAddress, chainId: selectedChainId, account: address };
+    const result =
+      mode === 'wrap'
+        ? await sendTransaction({ ...common, functionName: 'deposit', value: amountValue as never }, summary)
+        : await sendTransaction({ ...common, functionName: 'withdraw', args: [amountValue] }, summary);
+    if (result?.status === 'confirmed' && draft === revision.current) setAmount('');
   };
 
   // The panel is marked up as a <form> purely for semantics/landmarks. Submission
@@ -237,6 +224,7 @@ export default function WrapPage() {
     if (!isConnected) return t('wallet.connect');
     if (!walletChainSupported) return t('wrap.action.unsupportedNetwork');
     if (!isWalletOnSelectedChain) return t('wrap.action.switchTo', { chain: selectedChain.chainName });
+    if (txState === 'submitted') return t('receipt.waiting');
     if (!amount) return t(mode === 'wrap' ? 'wrap.action.enterAmount.wrap' : 'wrap.action.enterAmount.unwrap');
     if (!hasAmount) return t('wrap.action.invalidAmount');
     if (hasInsufficientBalance) return t('wrap.action.insufficientBalance', { symbol: fromSymbol });
@@ -276,7 +264,7 @@ export default function WrapPage() {
         to: toSymbol,
         chain
       });
-    if (!hasAmount || hasInsufficientBalance || isSwitchingChain) return undefined;
+    if (!hasAmount || hasInsufficientBalance || isSwitchingChain || txState === 'submitted') return undefined;
 
     const operation = { amount: normalizeAmount(amount), from: fromSymbol, to: toSymbol, chain };
 
@@ -304,7 +292,7 @@ export default function WrapPage() {
   const actionDescribedBy =
     [
       isConnected && !walletChainSupported ? ID.networkWarning : null,
-      txState === 'submitted' ? ID.txStatus : null,
+      transaction ? ID.txStatus : null,
       txState === 'error' ? ID.txError : null,
       ID.rateNote
     ]
@@ -312,11 +300,9 @@ export default function WrapPage() {
       .join(' ') || undefined;
 
   const isActionDisabled =
-    isConnected &&
-    (!walletChainSupported || !hasAmount || hasInsufficientBalance || isSwitchingChain || isTxBusy || isBalanceLoading);
+    isConnected && (!walletChainSupported || !hasAmount || hasInsufficientBalance || isSwitchingChain || isTxBusy || isBalanceLoading);
 
   const panelBg = alpha(theme.palette.text.primary, 0.045);
-  const panelBgTo = alpha(theme.palette.text.primary, 0.028);
 
   return (
     <Box
@@ -344,7 +330,7 @@ export default function WrapPage() {
           onSubmit={handleFormSubmit}
           aria-labelledby={ID.heading}
           aria-describedby={ID.rateNote}
-          aria-busy={isTxBusy || isSwitchingChain}
+          aria-busy={observing || isSwitchingChain}
         >
           {/* Header */}
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
@@ -397,10 +383,7 @@ export default function WrapPage() {
                 {intl.formatMessage({ id: 'wrap.direction.from' })}
               </Typography>
               <Typography id={ID.fromBalance} variant="body2" color="text.secondary" sx={{ textAlign: 'end', overflowWrap: 'anywhere' }}>
-                {intl.formatMessage(
-                  { id: 'wrap.balance' },
-                  { value: isConnected ? formatBalance(fromBalance) : '-', symbol: fromSymbol }
-                )}
+                {intl.formatMessage({ id: 'wrap.balance' }, { value: isConnected ? formatBalance(fromBalance) : '-', symbol: fromSymbol })}
               </Typography>
             </Box>
 
@@ -410,7 +393,7 @@ export default function WrapPage() {
                 id="wrap-amount"
                 value={amount}
                 onChange={handleAmountChange}
-                disabled={!isConnected || isTxBusy}
+                disabled={!isConnected || signing}
                 placeholder="0"
                 inputProps={{
                   inputMode: 'decimal',
@@ -441,7 +424,7 @@ export default function WrapPage() {
                   variant="text"
                   size="small"
                   onClick={handleMax}
-                  disabled={!isConnected || fromBalance === undefined || isTxBusy}
+                  disabled={!isConnected || fromBalance === undefined || signing}
                   aria-label={intl.formatMessage({ id: 'wrap.max.aria' }, { symbol: fromSymbol })}
                   sx={{ minWidth: 0, minHeight: 32, px: 1, py: 0, borderRadius: 'var(--r-pill)', fontSize: 'var(--t-meta-size)' }}
                 >
@@ -454,7 +437,7 @@ export default function WrapPage() {
           <Box sx={{ display: 'flex', justifyContent: 'center', my: -0.5 }}>
             <IconButton
               onClick={handleSwap}
-              disabled={isTxBusy}
+              disabled={signing}
               aria-label={intl.formatMessage(
                 { id: mode === 'wrap' ? 'wrap.swap.toUnwrap.aria' : 'wrap.swap.toWrap.aria' },
                 { native: selectedChain.nativeSymbol, wrapped: selectedChain.wrappedSymbol }
@@ -525,11 +508,7 @@ export default function WrapPage() {
             <Box sx={{ height: 5 }} />
           </Stack>
 
-          {txState === 'submitted' && (
-            <Alert severity="info" role="status" id={ID.txStatus} icon={<CircularProgress size={18} aria-hidden="true" />}>
-              {intl.formatMessage({ id: 'tx.submitted' })}
-            </Alert>
-          )}
+          {transaction && <ReceiptNotice id={ID.txStatus} transaction={transaction} explorer={explorer} onCheck={() => void check()} />}
 
           {txState === 'error' && (
             <Alert severity="error" id={ID.txError}>
@@ -551,7 +530,7 @@ export default function WrapPage() {
                   onClick={isConnected ? handleSubmit : openConnectModal}
                   aria-label={actionAriaLabel}
                   aria-describedby={actionDescribedBy}
-                  aria-busy={isTxBusy || isSwitchingChain}
+                  aria-busy={observing || isSwitchingChain}
                   sx={{ borderRadius: 'var(--r-control)', overflowWrap: 'anywhere' }}
                 >
                   {actionLabel}
