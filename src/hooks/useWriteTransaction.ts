@@ -25,13 +25,13 @@ export const useWriteTransaction = (chainId: number, owner?: Address) => {
       const operation = config.functionName;
       if (operation !== 'deposit' && operation !== 'withdraw') throw Error('Unsupported operation.');
       const amount = operation === 'deposit' ? config.value : config.args?.[0];
-      if (mode !== 'direct' && (typeof amount !== 'bigint' || amount <= 0n)) throw Error('Missing submitted amount.');
+      if (typeof amount !== 'bigint' || amount <= 0n) throw Error('Missing submitted amount.');
       const outcome = await receipts.submit(
         {
           ...scope,
           label: operation,
           summary,
-          ...(mode === 'direct' ? {} : { [mode]: { kind: operation, target: config.address, units: String(amount) } })
+          [mode]: { kind: operation, target: config.address, units: String(amount) }
         },
         async () => {
           const hash = await writeContractAsync(config);
