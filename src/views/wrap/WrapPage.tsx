@@ -321,13 +321,11 @@ export default function WrapPage() {
   return (
     <Box
       sx={{
-        minHeight: 'calc(100vh - 96px)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        justifyContent: 'center',
-        px: 2,
-        py: { xs: 4, md: 6 }
+        gap: { xs: 3, sm: 4 },
+        py: { xs: 2, md: 4 }
       }}
     >
       <Paper
@@ -335,11 +333,8 @@ export default function WrapPage() {
         sx={{
           width: '100%',
           maxWidth: 460,
-          borderRadius: 4,
-          p: 2,
-          border: `1px solid ${alpha(theme.palette.text.primary, 0.1)}`,
-          bgcolor: alpha(theme.palette.background.paper, 0.96),
-          boxShadow: `0 24px 80px ${alpha(theme.palette.common.black, 0.16)}`
+          borderRadius: 'var(--r-card)',
+          p: { xs: 1.5, sm: 2 }
         }}
       >
         <Stack
@@ -357,12 +352,19 @@ export default function WrapPage() {
               {intl.formatMessage({ id: mode === 'wrap' ? 'wrap.title.wrap' : 'wrap.title.unwrap' })}
             </Typography>
 
-            <FormControl size="small" sx={{ minWidth: 142 }}>
+            <FormControl size="small" sx={{ minWidth: { xs: 128, sm: 142 } }}>
               <Select
                 value={selectedChainId}
                 onChange={handleNetworkChange}
                 disabled={isSwitchingChain}
                 inputProps={{ 'aria-label': intl.formatMessage({ id: 'wrap.network.aria' }) }}
+                sx={{
+                  height: 40,
+                  borderRadius: 'var(--r-pill)',
+                  bgcolor: 'var(--surface2)',
+                  boxShadow: 'var(--sh-button)',
+                  '&:hover': { bgcolor: 'var(--menu-hover)' }
+                }}
               >
                 {wrappedNativeChains.map((chain) => (
                   <MenuItem key={chain.chainId} value={chain.chainId}>
@@ -385,16 +387,16 @@ export default function WrapPage() {
             role="group"
             aria-labelledby={`${ID.fromLabel} ${ID.fromSymbol}`}
             sx={{
-              borderRadius: 3,
-              p: 1.75,
-              bgcolor: panelBg
+              borderRadius: 'var(--r-card)',
+              p: { xs: 1.5, sm: 2 },
+              bgcolor: `var(--surface3, ${panelBg})`
             }}
           >
             <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, alignItems: 'center' }}>
               <Typography id={ID.fromLabel} variant="body2" color="text.secondary">
                 {intl.formatMessage({ id: 'wrap.direction.from' })}
               </Typography>
-              <Typography id={ID.fromBalance} variant="body2" color="text.secondary">
+              <Typography id={ID.fromBalance} variant="body2" color="text.secondary" sx={{ textAlign: 'end', overflowWrap: 'anywhere' }}>
                 {intl.formatMessage(
                   { id: 'wrap.balance' },
                   { value: isConnected ? formatBalance(fromBalance) : '-', symbol: fromSymbol }
@@ -402,7 +404,7 @@ export default function WrapPage() {
               </Typography>
             </Box>
 
-            <Box sx={{ display: 'flex', alignItems: 'stretch', gap: 1.5 }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: { xs: 1, sm: 1.5 } }}>
               <CustomInput
                 fullWidth
                 id="wrap-amount"
@@ -420,12 +422,13 @@ export default function WrapPage() {
                   'aria-invalid': hasInsufficientBalance
                 }}
                 sx={{
-                  '& .MuiInputBase-root': { fontSize: '2.25rem' },
-                  '& .MuiInputBase-input::placeholder': { fontSize: '2.25rem' }
+                  flex: '1 1 14ch',
+                  fontSize: 'clamp(16px, 4.2vw, 24px)',
+                  fontWeight: 600
                 }}
               />
 
-              <Box sx={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+              <Box sx={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginInlineStart: 'auto' }}>
                 <Box sx={{ flex: 1, display: 'flex', alignItems: 'center' }}>
                   <Stack direction="row" alignItems="center" spacing={1}>
                     <TokenIcon symbol={fromSymbol} avatarProps={{ sx: { width: 34, height: 34 } }} />
@@ -440,7 +443,7 @@ export default function WrapPage() {
                   onClick={handleMax}
                   disabled={!isConnected || fromBalance === undefined || isTxBusy}
                   aria-label={intl.formatMessage({ id: 'wrap.max.aria' }, { symbol: fromSymbol })}
-                  sx={{ minWidth: 0, px: 0.5, py: 0, fontSize: '0.75rem', fontWeight: 700, lineHeight: 1.5 }}
+                  sx={{ minWidth: 0, minHeight: 32, px: 1, py: 0, borderRadius: 'var(--r-pill)', fontSize: 'var(--t-meta-size)' }}
                 >
                   {intl.formatMessage({ id: 'wrap.max' })}
                 </Button>
@@ -459,13 +462,13 @@ export default function WrapPage() {
               sx={{
                 width: 40,
                 height: 40,
-                bgcolor: theme.palette.background.paper,
-                border: `1px solid ${alpha(theme.palette.text.primary, 0.12)}`,
-                boxShadow: `0 2px 8px ${alpha(theme.palette.common.black, 0.1)}`,
+                borderRadius: 'var(--r-pill)',
+                bgcolor: 'var(--surface2)',
+                boxShadow: 'var(--sh-button)',
                 transition: 'transform 0.3s ease',
                 transform: isSwapping ? 'rotate(180deg)' : 'rotate(0deg)',
                 '&:hover': {
-                  bgcolor: alpha(theme.palette.text.primary, 0.06)
+                  bgcolor: 'var(--menu-hover)'
                 }
               }}
             >
@@ -479,16 +482,16 @@ export default function WrapPage() {
             role="group"
             aria-labelledby={`${ID.toLabel} ${ID.toSymbol}`}
             sx={{
-              borderRadius: 3,
-              p: 1.75,
-              bgcolor: panelBg
+              borderRadius: 'var(--r-card)',
+              p: { xs: 1.5, sm: 2 },
+              bgcolor: `var(--surface3, ${panelBg})`
             }}
           >
             <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
               <Typography id={ID.toLabel} variant="body2" color="text.secondary">
                 {intl.formatMessage({ id: 'wrap.direction.to' })}
               </Typography>
-              <Typography id={ID.toBalance} variant="body2" color="text.secondary">
+              <Typography id={ID.toBalance} variant="body2" color="text.secondary" sx={{ textAlign: 'end', overflowWrap: 'anywhere' }}>
                 {intl.formatMessage({ id: 'wrap.balance' }, { value: isConnected ? formatBalance(toBalance) : '-', symbol: toSymbol })}
               </Typography>
             </Box>
@@ -498,12 +501,15 @@ export default function WrapPage() {
                 component="div"
                 variant="h2"
                 sx={{
-                  fontWeight: 500,
+                  minWidth: 0,
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
-                  fontSize: '2.25rem',
+                  whiteSpace: 'nowrap',
+                  fontSize: 'clamp(16px, 4.2vw, 24px)',
                   color: 'text.secondary',
-                  height: '3rem',
+                  py: 1
                 }}
               >
                 {amount || '0'}
@@ -546,7 +552,7 @@ export default function WrapPage() {
                   aria-label={actionAriaLabel}
                   aria-describedby={actionDescribedBy}
                   aria-busy={isTxBusy || isSwitchingChain}
-                  sx={{ height: 56, borderRadius: 3, fontSize: 17, fontWeight: 800 }}
+                  sx={{ borderRadius: 'var(--r-control)', overflowWrap: 'anywhere' }}
                 >
                   {actionLabel}
                 </Button>

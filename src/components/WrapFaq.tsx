@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useIntl } from 'react-intl';
 import { Accordion, AccordionDetails, AccordionSummary, Box, Chip, Typography } from '@mui/material';
-import { alpha, useTheme } from '@mui/material/styles';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 
 // Chain names and token symbols are technical identifiers and stay untranslated;
@@ -18,7 +17,6 @@ const NETWORKS = [
 ];
 
 function NetworkList() {
-  const theme = useTheme();
   const intl = useIntl();
   return (
     <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -30,21 +28,18 @@ function NetworkList() {
             display: 'flex',
             flexDirection: 'column',
             gap: 0.25,
-            borderLeft: `2px solid ${alpha(theme.palette.primary.main, 0.35)}`,
-            pl: 1.5
+            bgcolor: 'var(--surface3)',
+            borderRadius: 'var(--r-control)',
+            p: 1.5
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <Typography component="span" sx={{ fontWeight: 700, fontSize: '0.95rem' }}>
+            <Typography component="span" variant="subtitle1">
               {n.name}
             </Typography>
-            <Chip
-              label={`${n.native} → ${n.wrapped}`}
-              size="small"
-              sx={{ fontSize: '0.7rem', height: 20, fontFamily: 'monospace' }}
-            />
+            <Chip label={`${n.native} → ${n.wrapped}`} size="small" />
           </Box>
-          <Typography sx={{ fontSize: '0.875rem' }} color="text.secondary">
+          <Typography variant="body2" color="text.secondary">
             {intl.formatMessage({ id: n.descId })}
           </Typography>
         </Box>
@@ -95,19 +90,12 @@ const FAQ_ITEMS: FaqItem[] = [
 ];
 
 export function WrapFaq() {
-  const theme = useTheme();
   const intl = useIntl();
   const [expanded, setExpanded] = useState<number | false>(false);
 
   return (
-    <Box component="section" aria-labelledby="faq-heading" sx={{ width: '100%', maxWidth: 700, mt: 4 }}>
-      <Typography
-        id="faq-heading"
-        component="h2"
-        variant="subtitle2"
-        color="text.secondary"
-        sx={{ mb: 1.5, textTransform: 'uppercase', letterSpacing: 1, fontSize: '0.7rem' }}
-      >
+    <Box component="section" aria-labelledby="faq-heading" sx={{ width: '100%', maxWidth: 700 }}>
+      <Typography id="faq-heading" component="h2" variant="overline" color="text.secondary" sx={{ mb: 1.5 }}>
         {intl.formatMessage({ id: 'faq.title' })}
       </Typography>
 
@@ -119,27 +107,26 @@ export function WrapFaq() {
           elevation={0}
           disableGutters
           sx={{
-            bgcolor: 'transparent',
-            border: 'none',
-            borderTop: `1px solid ${alpha(theme.palette.text.primary, 0.07)}`,
+            borderRadius: 'var(--r-card)',
+            '&:first-of-type, &:last-of-type': { borderRadius: 'var(--r-card)' },
             '&:before': { display: 'none' },
-            '&:last-child': { borderBottom: `1px solid ${alpha(theme.palette.text.primary, 0.07)}` }
+            '& + .MuiAccordion-root': { mt: 1 }
           }}
         >
           <FaqHeading id={`faq-question-${idx}`} aria-controls={`faq-answer-${idx}`}>
             <AccordionSummary
               aria-controls={`faq-answer-${idx}`}
-              expandIcon={<ExpandMoreIcon sx={{ fontSize: 18, opacity: 0.5 }} />}
-              sx={{ px: 0, minHeight: 44, '& .MuiAccordionSummary-content': { my: 0 } }}
+              expandIcon={<ExpandMoreIcon fontSize="small" sx={{ color: 'text.secondary' }} />}
+              sx={{ minHeight: 48, gap: 1, '& .MuiAccordionSummary-content': { my: 0 } }}
             >
-              <Typography component="span" sx={{ fontWeight: 600, fontSize: '1rem' }}>
+              <Typography component="span" variant="subtitle1">
                 {intl.formatMessage({ id: item.questionId })}
               </Typography>
             </AccordionSummary>
           </FaqHeading>
-          <AccordionDetails sx={{ px: 0, pt: 0, pb: 2 }}>
+          <AccordionDetails sx={{ pt: 0 }}>
             {item.answerId ? (
-              <Typography sx={{ fontSize: '1rem' }} color="text.secondary">
+              <Typography color="text.secondary">
                 {intl.formatMessage({ id: item.answerId })}
               </Typography>
             ) : (
