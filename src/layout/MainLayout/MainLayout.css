@@ -9,25 +9,18 @@ html {
   background: var(--bg);
 }
 
-.wrap-shell > div > header nav a {
-  border-radius: var(--r-chip);
-}
-
-.wrap-shell > div > header > nav a {
-  padding: 4px 8px;
-}
-
-.wrap-shell > div > header nav a:hover {
-  color: var(--ink2);
-  background: var(--menu-hover);
-}
-
 @media (max-width: 899px) {
   .wrap-shell > div > header {
     flex-wrap: wrap;
     height: auto;
     min-height: 64px;
     padding-block: 8px;
+    /* A row that wrapped keeps to the end: the burger of the site menu stays under the controls. */
+    justify-content: flex-end;
+  }
+
+  .wrap-shell > div > header > :first-child {
+    margin-inline-end: auto;
   }
 
   .wrap-shell > div > header > :last-child {
