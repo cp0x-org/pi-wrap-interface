@@ -6,8 +6,6 @@
 
   "nav.main.aria": "Main",
   "nav.home": "Home",
-  "nav.permissionlessInterfaces": "Permissionless Interfaces",
-  "nav.referrals": "cp0x Referrals",
   "nav.menu.title": "Menu",
   "nav.menu.open.aria": "Open navigation menu",
   "nav.menu.close.aria": "Close navigation menu",
